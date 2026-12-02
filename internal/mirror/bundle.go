@@ -2,6 +2,7 @@ package mirror
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -26,7 +27,8 @@ const bundleSaveEvery = 20
 // is slowest and reassurance is worth most.
 const bundleProgressInterval = 30 * time.Second
 
-// Worker count is bounded by memory, not CPU: a large set holds its raw images plus its zip in memory at once.
+// Worker count is bounded by memory, not CPU: each worker's upload buffers
+// its bundle, up to the B2 writer's chunk size.
 const bundleWorkers = 8
 
 // RebuildBundles rebuilds each set's zip, snapshotting the manifest as it goes
@@ -166,36 +168,51 @@ func saveManifestSnapshot(ctx context.Context, bucket simplecloud.Writer, base s
 	return SaveManifest(saveCtx, bucket, base, manifest)
 }
 
-// rebuildOne builds and uploads one set's zip and returns its manifest entry.
+// rebuildOne streams one set's zip into the bucket and returns its manifest
+// entry. Each image is copied from its object into the upload as the zip is
+// written; a failed read aborts the upload, so no truncated bundle is stored.
 func rebuildOne(ctx context.Context, bucket simplecloud.ReadWriter, base string, want map[string]Image, code string, digests map[string]string) (ImageInfo, error) {
-	entries := make([]BundleEntry, 0, len(digests))
+	paths := make(map[string]string, len(digests))
+	names := make([]string, 0, len(digests))
 	for key := range digests {
 		img, ok := want[key]
 		if !ok {
 			return ImageInfo{}, fmt.Errorf("key %s missing from want map", key)
 		}
-		reader, err := simplecloud.InitReader(ctx, bucket, JoinPath(base, img.ObjectPath))
-		if err != nil {
-			return ImageInfo{}, err
-		}
-		data, err := io.ReadAll(reader)
-		reader.Close()
-		if err != nil {
-			return ImageInfo{}, err
-		}
 		// Every stored object is webp, so every entry is named for one, and
 		// the client has one content type to cache under rather than a guess
 		// to make from the name.
-		entries = append(entries, BundleEntry{Name: key + "." + ImageExt, Data: data})
+		name := key + "." + ImageExt
+		names = append(names, name)
+		paths[name] = JoinPath(base, img.ObjectPath)
 	}
 
-	zipData, err := BuildBundle(entries)
+	hash := BundleHash(digests)
+	writer, err := simplecloud.InitWriter(ctx, bucket, JoinPath(base, BundleObjectPath(code, hash)))
 	if err != nil {
 		return ImageInfo{}, err
 	}
-	hash := BundleHash(digests)
-	if err := writeObject(ctx, bucket, JoinPath(base, BundleObjectPath(code, hash)), zipData); err != nil {
+	counted := &countingWriter{w: writer}
+	err = WriteBundle(counted, names, func(name string) (io.ReadCloser, error) {
+		return simplecloud.InitReader(ctx, bucket, paths[name])
+	})
+	if err != nil {
+		return ImageInfo{}, errors.Join(err, discard(writer))
+	}
+	if err := writer.Close(); err != nil {
 		return ImageInfo{}, err
 	}
-	return ImageInfo{Hash: hash, Count: len(entries), Bytes: int64(len(zipData))}, nil
+	return ImageInfo{Hash: hash, Count: len(names), Bytes: counted.n}, nil
+}
+
+// countingWriter counts the bytes written through it.
+type countingWriter struct {
+	w io.Writer
+	n int64
+}
+
+func (c *countingWriter) Write(p []byte) (int, error) {
+	n, err := c.w.Write(p)
+	c.n += int64(n)
+	return n, err
 }

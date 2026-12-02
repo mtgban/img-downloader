@@ -2,40 +2,38 @@ package mirror
 
 import (
 	"archive/zip"
-	"bytes"
-	"sort"
+	"io"
+	"slices"
 	"time"
 )
 
-// BundleEntry is one file to place in a bundle zip.
-type BundleEntry struct {
-	Name string
-	Data []byte
+// WriteBundle streams a deterministic uncompressed zip to w: one entry per
+// name, in sorted order, each read from open and copied straight through, so
+// no entry is held in memory whole.
+func WriteBundle(w io.Writer, names []string, open func(name string) (io.ReadCloser, error)) error {
+	zw := zip.NewWriter(w)
+	for _, name := range slices.Sorted(slices.Values(names)) {
+		if err := writeBundleEntry(zw, name, open); err != nil {
+			return err
+		}
+	}
+	return zw.Close()
 }
 
-// BuildBundle writes a deterministic uncompressed zip of the entries.
-func BuildBundle(entries []BundleEntry) ([]byte, error) {
-	sorted := make([]BundleEntry, len(entries))
-	copy(sorted, entries)
-	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Name < sorted[j].Name })
-
-	var buf bytes.Buffer
-	zw := zip.NewWriter(&buf)
-	for _, entry := range sorted {
-		w, err := zw.CreateHeader(&zip.FileHeader{
-			Name:     entry.Name,
-			Method:   zip.Store,
-			Modified: time.Unix(0, 0).UTC(),
-		})
-		if err != nil {
-			return nil, err
-		}
-		if _, err := w.Write(entry.Data); err != nil {
-			return nil, err
-		}
+func writeBundleEntry(zw *zip.Writer, name string, open func(string) (io.ReadCloser, error)) error {
+	src, err := open(name)
+	if err != nil {
+		return err
 	}
-	if err := zw.Close(); err != nil {
-		return nil, err
+	defer src.Close()
+	dst, err := zw.CreateHeader(&zip.FileHeader{
+		Name:     name,
+		Method:   zip.Store,
+		Modified: time.Unix(0, 0).UTC(),
+	})
+	if err != nil {
+		return err
 	}
-	return buf.Bytes(), nil
+	_, err = io.Copy(dst, src)
+	return err
 }
