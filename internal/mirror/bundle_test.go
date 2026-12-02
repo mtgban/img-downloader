@@ -438,3 +438,53 @@ func keysOf(want map[string]Image) []string {
 	}
 	return out
 }
+
+// A read failing partway through the zip aborts the upload rather than
+// storing the bundle written so far.
+func TestRebuildBundlesStoresNoTruncatedBundle(t *testing.T) {
+	base := filepath.ToSlash(t.TempDir())
+	root := filepath.FromSlash(base)
+	mkdirAll(t, filepath.Join(root, "s"))
+	writeFile(t, filepath.Join(root, "s", "card-a.webp"), []byte("aaa"))
+
+	digests := map[string]string{"card-a": "d1", "card-b": "d2"}
+	state := State{"card-a": {Digest: "d1"}, "card-b": {Digest: "d2"}}
+	want := map[string]Image{
+		"card-a": {Key: "card-a", ObjectPath: "s/card-a.webp", SetCode: "NEO"},
+		"card-b": {Key: "card-b", ObjectPath: "s/card-b.webp", SetCode: "NEO"},
+	}
+	manifest := Manifest{}
+	if _, err := RebuildBundles(context.Background(), &simplecloud.FileBucket{}, base, state, want,
+		manifest, []string{"NEO"}, discardLog()); err == nil {
+		t.Fatal("expected the rebuild to fail")
+	}
+	if _, err := os.Stat(filepath.Join(root, BundleObjectPath("NEO", BundleHash(digests)))); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a truncated bundle was stored: %v", err)
+	}
+	if _, ok := manifest["NEO"]; ok {
+		t.Error("manifest names a bundle that failed")
+	}
+}
+
+// The manifest records the stored size of the bundle.
+func TestRebuildBundlesRecordsTheStoredSize(t *testing.T) {
+	base := filepath.ToSlash(t.TempDir())
+	root := filepath.FromSlash(base)
+	mkdirAll(t, filepath.Join(root, "s"))
+	writeFile(t, filepath.Join(root, "s", "card-a.webp"), []byte("aaa"))
+
+	state := State{"card-a": {Digest: "d1"}}
+	want := map[string]Image{"card-a": {Key: "card-a", ObjectPath: "s/card-a.webp", SetCode: "NEO"}}
+	manifest := Manifest{}
+	if _, err := RebuildBundles(context.Background(), &simplecloud.FileBucket{}, base, state, want,
+		manifest, []string{"NEO"}, discardLog()); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(filepath.Join(root, BundleObjectPath("NEO", manifest["NEO"].Hash)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if manifest["NEO"].Bytes != fi.Size() || manifest["NEO"].Count != 1 {
+		t.Errorf("manifest NEO = %+v, stored bundle is %d bytes", manifest["NEO"], fi.Size())
+	}
+}

@@ -3,19 +3,27 @@ package mirror
 import (
 	"archive/zip"
 	"bytes"
+	"errors"
 	"io"
+	"strings"
 	"testing"
 )
 
-func TestBuildBundleRoundtrip(t *testing.T) {
-	entries := []BundleEntry{
-		{Name: "uuid-b.webp", Data: []byte("bbb")},
-		{Name: "uuid-a.webp", Data: []byte("aaa")},
-	}
-	data, err := BuildBundle(entries)
+// buildBundle runs WriteBundle over in-memory entries, given in this order.
+func buildBundle(t *testing.T, names []string, data map[string]string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	err := WriteBundle(&buf, names, func(name string) (io.ReadCloser, error) {
+		return io.NopCloser(strings.NewReader(data[name])), nil
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	return buf.Bytes()
+}
+
+func TestWriteBundleRoundtrip(t *testing.T) {
+	data := buildBundle(t, []string{"uuid-b.webp", "uuid-a.webp"}, map[string]string{"uuid-a.webp": "aaa", "uuid-b.webp": "bbb"})
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		t.Fatal(err)
@@ -41,26 +49,31 @@ func TestBuildBundleRoundtrip(t *testing.T) {
 	}
 }
 
-func TestBuildBundleDeterministic(t *testing.T) {
-	a, err := BuildBundle([]BundleEntry{{Name: "x.webp", Data: []byte("1")}, {Name: "y.webp", Data: []byte("2")}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, err := BuildBundle([]BundleEntry{{Name: "y.webp", Data: []byte("2")}, {Name: "x.webp", Data: []byte("1")}})
-	if err != nil {
-		t.Fatal(err)
-	}
+func TestWriteBundleDeterministic(t *testing.T) {
+	data := map[string]string{"x.webp": "1", "y.webp": "2"}
+	a := buildBundle(t, []string{"x.webp", "y.webp"}, data)
+	b := buildBundle(t, []string{"y.webp", "x.webp"}, data)
 	if !bytes.Equal(a, b) {
 		t.Error("same entries in different order produced different zips")
 	}
 }
 
-func TestBuildBundleEmpty(t *testing.T) {
-	data, err := BuildBundle(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+func TestWriteBundleEmpty(t *testing.T) {
+	data := buildBundle(t, nil, nil)
 	if _, err := zip.NewReader(bytes.NewReader(data), int64(len(data))); err != nil {
 		t.Errorf("empty bundle is not a valid zip: %v", err)
+	}
+}
+
+func TestWriteBundleStopsOnAFailedRead(t *testing.T) {
+	boom := errors.New("boom")
+	err := WriteBundle(io.Discard, []string{"a.webp", "b.webp"}, func(name string) (io.ReadCloser, error) {
+		if name == "b.webp" {
+			return nil, boom
+		}
+		return io.NopCloser(strings.NewReader("a")), nil
+	})
+	if !errors.Is(err, boom) {
+		t.Errorf("err = %v, want the read failure", err)
 	}
 }
