@@ -703,3 +703,48 @@ func TestRetryAfter(t *testing.T) {
 		}
 	}
 }
+
+func TestRunSnapshotsStateWhileFetching(t *testing.T) {
+	f := testFetcher(t)
+	f.saveInterval = 5 * time.Millisecond
+
+	// the second image is only served once a snapshot holding the first is
+	// stored, which only the background saver can produce mid-run
+	statePath := filepath.Join(f.base, "mirror-state.json")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/second" {
+			deadline := time.Now().Add(5 * time.Second)
+			for {
+				if data, err := os.ReadFile(statePath); err == nil && bytes.Contains(data, []byte("key-first")) {
+					break
+				}
+				if time.Now().After(deadline) {
+					http.Error(w, "no snapshot", http.StatusTeapot)
+					return
+				}
+				time.Sleep(time.Millisecond)
+			}
+		}
+		w.Write(testImage("jpegbytes"))
+	}))
+	defer srv.Close()
+
+	want := map[string]Image{
+		"key-first":  {Key: "key-first", URL: srv.URL + "/first", ObjectPath: "first.jpg"},
+		"key-second": {Key: "key-second", URL: srv.URL + "/second", ObjectPath: "second.jpg"},
+	}
+	if _, _, err := f.run(context.Background(), want, []string{"key-first", "key-second"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSaveEverySkipsAnUnchangedState(t *testing.T) {
+	f := testFetcher(t)
+	f.saveInterval = time.Millisecond
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	f.saveEvery(ctx)
+	if _, err := os.Stat(filepath.Join(f.base, "mirror-state.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("state written with nothing changed: %v", err)
+	}
+}
