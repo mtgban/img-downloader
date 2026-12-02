@@ -121,3 +121,24 @@ func TestNeedFetchLeavesMissingMarkersAlone(t *testing.T) {
 		t.Errorf("NeedFetch = %v, want the missing marker left alone", got)
 	}
 }
+
+func TestShrunkSets(t *testing.T) {
+	m := Manifest{
+		"HALF": {Count: 4},
+		"LOST": {Count: 5},
+		"GONE": {Count: 3},
+		"NEW":  {},
+	}
+	digests := map[string]map[string]string{
+		"HALF": {"a": "1", "b": "2"},
+		"LOST": {"a": "1", "b": "2"},
+		"NEW":  {"a": "1"},
+	}
+	keep, shrunk := ShrunkSets(m, digests, []string{"GONE", "HALF", "LOST", "NEW"})
+	if !slices.Equal(keep, []string{"HALF", "NEW"}) {
+		t.Errorf("keep = %v, want [HALF NEW]", keep)
+	}
+	if !slices.Equal(shrunk, []string{"GONE", "LOST"}) {
+		t.Errorf("shrunk = %v, want [GONE LOST]", shrunk)
+	}
+}

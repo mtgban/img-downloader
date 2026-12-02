@@ -237,3 +237,53 @@ func TestRunRetryMissingAsksAgainForUnpublishedImages(t *testing.T) {
 		t.Errorf("image not stored once the source published it: %v", err)
 	}
 }
+
+// A source that stops publishing most of a set's images must not replace that
+// set's full bundle with a gutted one.
+func TestRunHoldsBackAShrunkBundle(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write(testImage("imgbytes-" + r.URL.Path))
+	}))
+	defer srv.Close()
+
+	base := filepath.ToSlash(t.TempDir())
+	bucket := &simplecloud.FileBucket{}
+	full := map[string]Image{}
+	for _, k := range []string{"card-a", "card-b", "card-c", "card-d"} {
+		full[k] = Image{Key: k, URL: srv.URL + "/" + k + ".jpg", ObjectPath: "s/" + k + ".webp", SetCode: "NEO"}
+	}
+	if _, err := Run(context.Background(), Opts{Bucket: bucket, Base: base, Want: full, Log: discardLog()}); err != nil {
+		t.Fatal(err)
+	}
+	before, err := LoadManifest(context.Background(), bucket, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	shrunk := map[string]Image{"card-a": full["card-a"]}
+	res, err := Run(context.Background(), Opts{Bucket: bucket, Base: base, Want: shrunk, Log: discardLog()})
+	if !errors.Is(err, ErrBundlesHeld) {
+		t.Fatalf("err = %v, want ErrBundlesHeld", err)
+	}
+	if res.BundlesHeld != 1 || res.BundlesRebuilt != 0 {
+		t.Errorf("res = %+v, want one held and none rebuilt", res)
+	}
+	after, err := LoadManifest(context.Background(), bucket, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after["NEO"] != before["NEO"] {
+		t.Errorf("manifest NEO = %+v, want it left at %+v", after["NEO"], before["NEO"])
+	}
+	if _, err := os.Stat(JoinPath(base, BundleObjectPath("NEO", before["NEO"].Hash))); err != nil {
+		t.Errorf("the full bundle is gone: %v", err)
+	}
+
+	res, err = Run(context.Background(), Opts{Bucket: bucket, Base: base, Want: shrunk, AllowShrink: true, Log: discardLog()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.BundlesRebuilt != 1 || res.BundlesHeld != 0 {
+		t.Errorf("allow-shrink res = %+v, want one rebuilt", res)
+	}
+}

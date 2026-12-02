@@ -35,6 +35,10 @@ on:
         description: rebuild every set bundle, ignoring the manifest
         required: false
         default: "false"
+      allow_shrink:
+        description: rebuild a set bundle even when it would hold fewer than half its images
+        required: false
+        default: "false"
       datastore:
         description: datastore url for a non-Magic game (empty = the usual one for that game)
         required: false
@@ -80,6 +84,7 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run }}
           RETRY_MISSING: ${{ inputs.retry_missing }}
           REBUILD_BUNDLES: ${{ inputs.rebuild_bundles }}
+          ALLOW_SHRINK: ${{ inputs.allow_shrink }}
         run: |
           # B2_BUCKET is the full base the tool writes to; only its default
           # varies by game
@@ -102,4 +107,5 @@ jobs:
           if [ "$DRY_RUN" = "true" ]; then FLAGS+=(-dry-run); fi
           if [ "$RETRY_MISSING" = "true" ]; then FLAGS+=(-retry-missing); fi
           if [ "$REBUILD_BUNDLES" = "true" ]; then FLAGS+=(-rebuild-bundles); fi
+          if [ "$ALLOW_SHRINK" = "true" ]; then FLAGS+=(-allow-shrink); fi
           ./imgdl "${FLAGS[@]}"
