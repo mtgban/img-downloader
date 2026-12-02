@@ -37,6 +37,7 @@ type opts struct {
 	skipSealed     bool
 	retryMissing   bool
 	rebuildBundles bool
+	allowShrink    bool
 }
 
 func main() {
@@ -47,6 +48,7 @@ func main() {
 	skipSealed := flag.Bool("skip-sealed", false, "skip the sealed product pass")
 	retryMissing := flag.Bool("retry-missing", false, "ask again for images a source previously answered it had none of")
 	rebuildBundles := flag.Bool("rebuild-bundles", false, "rebuild every set bundle, even where the manifest already lists a current hash")
+	allowShrink := flag.Bool("allow-shrink", false, "rebuild a set bundle even when it would hold fewer than half the images the manifest records")
 	flag.Parse()
 
 	game, err := source.ParseGame(*gameFlag)
@@ -67,6 +69,7 @@ func main() {
 		skipSealed:     *skipSealed,
 		retryMissing:   *retryMissing,
 		rebuildBundles: *rebuildBundles,
+		allowShrink:    *allowShrink,
 	}
 
 	if err := run(signalContext(), cfg); err != nil {
@@ -176,11 +179,12 @@ func run(ctx context.Context, cfg opts) error {
 		SkipSealed:     cfg.skipSealed,
 		RetryMissing:   cfg.retryMissing,
 		RebuildBundles: cfg.rebuildBundles,
+		AllowShrink:    cfg.allowShrink,
 		Log:            log.Default(),
 	}
 	result, runErr := mirror.Run(ctx, mirrorOpts)
-	fmt.Printf("game=%s pending=%d fetched=%d notPublished=%d fetchFailed=%d bundlesRebuilt=%d\n",
-		cfg.game, result.Pending, result.Fetched, result.NotPublished, result.FetchFailed, result.BundlesRebuilt)
+	fmt.Printf("game=%s pending=%d fetched=%d notPublished=%d fetchFailed=%d bundlesRebuilt=%d bundlesHeld=%d\n",
+		cfg.game, result.Pending, result.Fetched, result.NotPublished, result.FetchFailed, result.BundlesRebuilt, result.BundlesHeld)
 	if runErr != nil {
 		// exit 1 on a partial fetch; the manifest and state were still saved
 		return runErr

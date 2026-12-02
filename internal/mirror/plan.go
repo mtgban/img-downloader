@@ -104,3 +104,23 @@ func AllSetCodes(setDigests map[string]map[string]string) []string {
 	sort.Strings(out)
 	return out
 }
+
+// ShrunkSets splits codes into those safe to rebuild and those whose bundle
+// would hold fewer than half the images the manifest records for it.
+//
+// A set does not lose half its cards between two runs; its want-list losing
+// them is the source failing, such as an export that dropped the image field
+// the provider reads. Rebuilding then would replace a full bundle with a
+// gutted one and delete the full one, and since nothing is refetched the
+// images themselves are fine: holding the bundle back keeps serving the one
+// the manifest already names until the source recovers.
+func ShrunkSets(m Manifest, setDigests map[string]map[string]string, codes []string) (keep, shrunk []string) {
+	for _, code := range codes {
+		if len(setDigests[code])*2 < m[code].Count {
+			shrunk = append(shrunk, code)
+		} else {
+			keep = append(keep, code)
+		}
+	}
+	return keep, shrunk
+}

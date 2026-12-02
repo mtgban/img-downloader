@@ -203,6 +203,11 @@ B2_BUCKET=./tmp-lorcana IMGDL_DATASTORE=./lorcana.json.xz \
   The manifest records what a bundle would contain, not that the object was
   written, so a manifest carried over from a build that stored no bundles
   matches perfectly and the ordinary diff finds no work to do.
+- `-allow-shrink`: rebuild a set's bundle even when it would hold fewer than
+  half the images the manifest records for it. Without it such a set is held
+  back and the run exits 1 naming it, because a set does not lose half its
+  cards between runs; its want-list losing them is the source failing, and
+  rebuilding would replace the full bundle with a gutted one.
 
 ### Environment variables
 
@@ -227,7 +232,8 @@ B2_BUCKET=./tmp-lorcana IMGDL_DATASTORE=./lorcana.json.xz \
 `.github/workflows/mirror.yml` runs the mirror on a daily cron (minute 17
 past midnight UTC, chosen to avoid the top-of-hour scheduling drops GitHub
 documents) and can also be triggered manually via workflow_dispatch with
-`game`, `sets`, `dry_run`, `retry_missing`, `rebuild_bundles` and `datastore`
+`game`, `sets`, `dry_run`, `retry_missing`, `rebuild_bundles`,
+`allow_shrink` and `datastore`
 inputs. It needs two secrets, which it passes to imgdl as `B2_IMAGES_KEY` and
 `B2_IMAGES_SECRET`:
 

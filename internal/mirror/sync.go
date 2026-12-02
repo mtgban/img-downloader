@@ -3,7 +3,9 @@ package mirror
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
+	"strings"
 
 	"github.com/mtgban/simplecloud"
 )
@@ -28,8 +30,16 @@ type Opts struct {
 	// changes, so the diff skips it forever; that is right for art nobody ever
 	// published and wrong the day the source finally publishes it.
 	RetryMissing bool
-	Log          *log.Logger
+	// AllowShrink rebuilds a set's bundle even when it would hold fewer than
+	// half the images the manifest records (ShrunkSets), for the rare set that
+	// really did lose them.
+	AllowShrink bool
+	Log         *log.Logger
 }
+
+// ErrBundlesHeld reports sets whose bundles were not rebuilt because their
+// want-list lost half its images or more.
+var ErrBundlesHeld = errors.New("mirror: bundles held back")
 
 // Result reports one pass's work.
 type Result struct {
@@ -38,6 +48,7 @@ type Result struct {
 	FetchFailed    int
 	NotPublished   int
 	BundlesRebuilt int
+	BundlesHeld    int
 }
 
 // Run performs one incremental mirror pass; DryRun only prints the plan.
@@ -80,7 +91,7 @@ func Run(ctx context.Context, opts Opts) (Result, error) {
 	// set would only produce a bundle the next run has to redo anyway. Ordinary
 	// scattered failures do not qualify, since those images stay absent from
 	// state and the bundle hash already accounts for their absence.
-	var bundleErr error
+	var bundleErr, heldErr error
 	if ctx.Err() != nil || errors.Is(fetchErr, ErrTooManyFailures) {
 		logger.Print("run stopped early, skipping bundle rebuild")
 	} else {
@@ -91,6 +102,19 @@ func Run(ctx context.Context, opts Opts) (Result, error) {
 			logger.Printf("rebuilding every bundle: %d sets", len(codes))
 		} else {
 			codes = BundlesToRebuild(manifest, digests)
+		}
+		if !opts.AllowShrink {
+			var held []string
+			codes, held = ShrunkSets(manifest, digests, codes)
+			for _, code := range held {
+				logger.Printf("bundle %s: holding back, %d images where the manifest has %d",
+					code, len(digests[code]), manifest[code].Count)
+			}
+			if len(held) > 0 {
+				res.BundlesHeld = len(held)
+				heldErr = fmt.Errorf("%w: %s lost half their images or more; rerun with -allow-shrink if that is right",
+					ErrBundlesHeld, strings.Join(held, ", "))
+			}
 		}
 		res.BundlesRebuilt, bundleErr = RebuildBundles(ctx, opts.Bucket, opts.Base, state, opts.Want, manifest, codes, logger)
 	}
@@ -105,10 +129,7 @@ func Run(ctx context.Context, opts Opts) (Result, error) {
 		return res, err
 	}
 
-	if fetchErr != nil {
-		return res, fetchErr
-	}
-	return res, bundleErr
+	return res, errors.Join(fetchErr, bundleErr, heldErr)
 }
 
 // forgetMissing drops every not-published marker from state, returning how
