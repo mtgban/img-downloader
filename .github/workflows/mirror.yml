@@ -9,6 +9,7 @@ on:
         required: false
         default: magic
         type: choice
+        # every game mtgmatcher registers, checked by internal/source/workflow_test.go
         options:
           - magic
           - lorcana
