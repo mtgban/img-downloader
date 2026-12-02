@@ -48,15 +48,15 @@ var ErrBundlesHeld = errors.New("mirror: bundles held back")
 
 // Result reports one pass's work.
 type Result struct {
-	Pending        int
-	Fetched        int
-	FetchFailed    int
-	NotPublished   int
-	BundlesRebuilt int
-	BundlesHeld    int
+	Pending        int `json:"pending"`
+	Fetched        int `json:"fetched"`
+	FetchFailed    int `json:"fetchFailed"`
+	NotPublished   int `json:"notPublished"`
+	BundlesRebuilt int `json:"bundlesRebuilt"`
+	BundlesHeld    int `json:"bundlesHeld"`
 	// Orphans counts the state and manifest entries the want-list no longer names.
-	Orphans int
-	Pruned  int
+	Orphans int `json:"orphans"`
+	Pruned  int `json:"pruned"`
 }
 
 // Run performs one incremental mirror pass; DryRun only prints the plan.

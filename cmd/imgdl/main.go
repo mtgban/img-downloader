@@ -16,6 +16,7 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/mtgban/img-downloader/internal/mirror"
 	"github.com/mtgban/img-downloader/internal/source"
@@ -179,6 +180,13 @@ func run(ctx context.Context, cfg opts) error {
 	}
 	source.LogWant(log.Default(), cfg.game, want)
 
+	// Only for the step summary's comparison, so an unreadable report is
+	// not worth failing the run over.
+	prev, err := mirror.LoadReport(ctx, bucket, base)
+	if err != nil {
+		log.Printf("previous run report unreadable: %v", err)
+	}
+
 	mirrorOpts := mirror.Opts{
 		Bucket:         bucket,
 		Base:           base,
@@ -195,6 +203,25 @@ func run(ctx context.Context, cfg opts) error {
 	fmt.Printf("game=%s pending=%d fetched=%d notPublished=%d fetchFailed=%d bundlesRebuilt=%d bundlesHeld=%d orphans=%d pruned=%d\n",
 		cfg.game, result.Pending, result.Fetched, result.NotPublished, result.FetchFailed, result.BundlesRebuilt, result.BundlesHeld,
 		result.Orphans, result.Pruned)
+
+	report := mirror.Report{
+		FinishedAt: time.Now().UTC().Format(time.RFC3339),
+		Wanted:     len(want),
+		Result:     result,
+	}
+	if runErr != nil {
+		report.Error = runErr.Error()
+	}
+	if !cfg.dryRun {
+		if err := mirror.SaveReport(ctx, bucket, base, report); err != nil {
+			log.Printf("run report save failed: %v", err)
+		}
+	}
+	if path := os.Getenv("GITHUB_STEP_SUMMARY"); path != "" {
+		if err := appendStepSummary(path, cfg.game, cfg.dryRun, report, prev); err != nil {
+			log.Printf("step summary: %v", err)
+		}
+	}
 	if runErr != nil {
 		// exit 1 on a partial fetch; the manifest and state were still saved
 		return runErr
