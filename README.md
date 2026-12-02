@@ -307,10 +307,10 @@ Do not read a timed-out backfill as a failure. Check what a dry run reports as
 still pending before assuming anything went wrong.
 
 Run it locally or trigger the workflow manually (workflow_dispatch, leave
-`sets` empty for a full run). State saves every 200 fetched images — about
-every 20 seconds at the above rate — so an interrupted run resumes from
-where it left off instead of restarting; rerun the same command and it only
-fetches what is still missing.
+`sets` empty for a full run). State is snapshotted every two minutes, on a
+goroutine of its own so the upload never holds up a download. An interrupted
+run resumes from where it left off instead of restarting; rerun the same
+command and it only fetches what is still missing.
 
 The bundle rebuild is the slower half of a first run: each set is rebuilt by
 reading its images back out of the bucket one at a time, so all ~122k reads
@@ -341,7 +341,7 @@ because the manifest starts empty, and a rebuild reads its members back out
 of the bucket, so the run pulls all ~122k images down again (~30 GB of B2
 egress, the billed direction) and uploads a comparable volume of zips. And
 the state document reaches about 40 MB at full scale (~120k entries of ~340
-bytes), rewritten whole on every snapshot — roughly 12 GB of writes across a
+bytes), rewritten whole on every snapshot — roughly 2 GB of writes across a
 backfill. That is B2 ingress, which is not billed, so it costs throughput
 rather than money. Steady-state daily runs rebuild only the sets that changed
 and save state once, so they pay neither.
@@ -366,7 +366,7 @@ the same direction:
   image sits in the bucket unrecorded and the next run refetches it and
   rewrites identical bytes.
 
-Neither can cause an image to be skipped, only refetched, so the ≤200 image
+Neither can cause an image to be skipped, only refetched, so the two-minute
 snapshot gap costs redundant work rather than correctness. Snapshots are
 themselves single object commits, so a kill mid-write leaves the previous
 snapshot intact rather than a truncated file.

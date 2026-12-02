@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -20,9 +21,11 @@ import (
 
 const (
 	fetchRetries = 6
-	// snapshot every N fetches so an interrupted crawl can resume
-	stateSaveEvery  = 200
-	requestInterval = 100 * time.Millisecond
+	// How often the crawl snapshots state, so an interrupted run resumes.
+	// Each snapshot rewrites the whole document (about 40 MB at full scale),
+	// so this trades writes against the work a kill can cost.
+	stateSaveInterval = 2 * time.Minute
+	requestInterval   = 100 * time.Millisecond
 	// budget for persisting state/manifest after the run context is already done
 	saveTimeout = 30 * time.Second
 	// A backfill fetches for hours and only ever logs errors, so without this
@@ -123,11 +126,13 @@ type fetcher struct {
 	maxConsecutive   int
 	maxBytes         int64
 	progressInterval time.Duration
+	saveInterval     time.Duration
 	total            int
 
-	mu           sync.Mutex
-	saveMu       sync.Mutex
-	state        State
+	mu    sync.Mutex
+	state State
+	// changes counts writes to state, so the saver can skip an unchanged one
+	changes      int
 	done         int
 	failed       int
 	missing      int
@@ -148,6 +153,7 @@ func newFetcher(bucket simplecloud.ReadWriter, base string, state State, logger 
 		maxConsecutive:   maxConsecutiveFailures,
 		maxBytes:         maxImageBytes,
 		progressInterval: progressInterval,
+		saveInterval:     stateSaveInterval,
 		state:            state,
 	}
 }
@@ -181,6 +187,7 @@ func (f *fetcher) record(host string, img Image, err error) bool {
 			Missing:   true,
 		}
 		f.missing++
+		f.changes++
 		stat.streak = append(stat.streak, img.Key)
 	} else {
 		f.failed++
@@ -209,6 +216,7 @@ func (f *fetcher) record(host string, img Image, err error) bool {
 		delete(f.state, key)
 		f.missing--
 	}
+	f.changes++
 	f.tripped = fmt.Errorf("%w: %s failed %d requests in a row",
 		ErrTooManyFailures, host, stat.consecutive)
 	f.log.Printf("aborting: %v", f.tripped)
@@ -244,6 +252,15 @@ func (f *fetcher) run(ctx context.Context, want map[string]Image, keys []string)
 		queues[u.Host] = append(queues[u.Host], key)
 	}
 
+	// Snapshots run on their own goroutine, so a 40 MB upload never stalls
+	// a host's queue.
+	saverCtx, stopSaver := context.WithCancel(runCtx)
+	saverDone := make(chan struct{})
+	go func() {
+		defer close(saverDone)
+		f.saveEvery(saverCtx)
+	}()
+
 	var wg sync.WaitGroup
 	for host, queue := range queues {
 		wg.Go(func() {
@@ -264,6 +281,8 @@ func (f *fetcher) run(ctx context.Context, want map[string]Image, keys []string)
 		})
 	}
 	wg.Wait()
+	stopSaver()
+	<-saverDone
 
 	f.mu.Lock()
 	done, failed, missing, tripped := f.done, f.failed, f.missing, f.tripped
@@ -321,8 +340,8 @@ func (f *fetcher) fetchOne(ctx context.Context, host string, img Image) error {
 	f.mu.Lock()
 	f.state[img.Key] = entry
 	f.done++
+	f.changes++
 	done, missing := f.done, f.missing
-	save := done%stateSaveEvery == 0
 	now := time.Now()
 	report := f.progressInterval > 0 && now.Sub(f.lastProgress) >= f.progressInterval
 	if report {
@@ -332,12 +351,6 @@ func (f *fetcher) fetchOne(ctx context.Context, host string, img Image) error {
 
 	if report {
 		f.logProgress(done, missing)
-	}
-	// periodic saves keep an interrupted crawl resumable
-	if save {
-		if err := f.saveSnapshot(ctx); err != nil {
-			f.log.Println("state save failed:", err)
-		}
 	}
 	return nil
 }
@@ -429,19 +442,41 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 	}
 }
 
+// saveEvery snapshots state every saveInterval until ctx is done, skipping
+// an interval in which nothing changed.
+func (f *fetcher) saveEvery(ctx context.Context) {
+	ticker := time.NewTicker(f.saveInterval)
+	defer ticker.Stop()
+	saved := 0
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		f.mu.Lock()
+		changes := f.changes
+		f.mu.Unlock()
+		if changes == saved {
+			continue
+		}
+		if err := f.saveSnapshot(ctx); err != nil {
+			f.log.Println("state save failed:", err)
+			continue
+		}
+		saved = changes
+	}
+}
+
+// saveSnapshot copies state under the lock and uploads the copy. Callers
+// never overlap: the saver goroutine has exited before run's final save.
 func (f *fetcher) saveSnapshot(ctx context.Context) error {
 	f.mu.Lock()
-	snapshot := make(State, len(f.state))
-	for k, v := range f.state {
-		snapshot[k] = v
-	}
+	snapshot := maps.Clone(f.state)
 	f.mu.Unlock()
 
 	// save survives a cancelled run so the crawl stays resumable
 	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), saveTimeout)
 	defer cancel()
-
-	f.saveMu.Lock()
-	defer f.saveMu.Unlock()
 	return SaveState(saveCtx, f.bucket, f.base, snapshot)
 }
