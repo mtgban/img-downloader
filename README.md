@@ -49,6 +49,12 @@ entries. `mirror-game.json` at the base records which game owns the prefix and
 a run refuses to write a prefix another game claimed. A prefix with no marker
 is unclaimed, and the first run against it claims it.
 
+`run-report.json` beside them holds the last finished run's counts (wanted,
+pending, fetched, not published, fetch failures, bundles rebuilt and held,
+orphans and pruned), when it finished, and its error if it failed. A dry run
+does not write it. Its `finishedAt` is the place to check when the mirror last
+ran.
+
 ### Magic
 
 - Singles object path: `singles/grid/front/<c1>/<c2>/<scryfallId>.webp`, where
@@ -292,6 +298,10 @@ branch, and on public repos GitHub disables schedules after 60 days with no
 repository activity, so it needs a commit or manual run periodically to stay
 alive. Scheduled runs are also best-effort and are commonly delayed under
 load, which is what the minute-17 offset is hedging against.
+
+Each run writes its counts to the job's step summary, next to the previous
+run's from `run-report.json` and the change between them. A run that ends
+green while `not published` climbs or `wanted` falls shows up there.
 
 ## Initial backfill
 
