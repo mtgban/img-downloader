@@ -39,6 +39,8 @@ on:
         description: datastore url for a non-Magic game (empty = the usual one for that game)
         required: false
         default: ""
+permissions:
+  contents: read
 concurrency:
   # one run per game: two games write different prefixes and do not conflict,
   # while two runs of the same game would fight over its state document
