@@ -387,18 +387,7 @@ func (f *fetcher) download(ctx context.Context, host, srcURL string) ([]byte, er
 			if attempt >= fetchRetries {
 				return nil, fmt.Errorf("giving up after %d attempts: HTTP %d", attempt+1, resp.StatusCode)
 			}
-			delay := f.backoff(attempt)
-			if s := resp.Header.Get("Retry-After"); s != "" {
-				if secs, err := strconv.Atoi(s); err == nil {
-					ra := time.Duration(secs) * time.Second
-					if ra > 5*time.Minute {
-						ra = 5 * time.Minute
-					}
-					if ra > delay {
-						delay = ra
-					}
-				}
-			}
+			delay := max(f.backoff(attempt), retryAfter(resp.Header.Get("Retry-After"), time.Now()))
 			if err := sleepCtx(ctx, delay); err != nil {
 				return nil, err
 			}
@@ -410,6 +399,22 @@ func (f *fetcher) download(ctx context.Context, host, srcURL string) ([]byte, er
 			return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
 		}
 	}
+}
+
+// maxRetryAfter caps how long a Retry-After header can hold one host's queue.
+const maxRetryAfter = 5 * time.Minute
+
+// retryAfter reads a Retry-After value, which is either delay seconds or an
+// HTTP date, as a wait from now capped at maxRetryAfter. A missing, malformed
+// or past value is zero.
+func retryAfter(value string, now time.Time) time.Duration {
+	var d time.Duration
+	if secs, err := strconv.Atoi(value); err == nil {
+		d = time.Duration(secs) * time.Second
+	} else if at, err := http.ParseTime(value); err == nil {
+		d = at.Sub(now)
+	}
+	return min(max(d, 0), maxRetryAfter)
 }
 
 // sleepCtx waits out d, or returns ctx.Err() early if ctx is cancelled first.
