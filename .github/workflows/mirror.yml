@@ -39,6 +39,10 @@ on:
         description: rebuild a set bundle even when it would hold fewer than half its images
         required: false
         default: "false"
+      prune:
+        description: delete images and bundles no longer wanted (ignored with sets)
+        required: false
+        default: "false"
       datastore:
         description: datastore url for a non-Magic game (empty = the usual one for that game)
         required: false
@@ -85,6 +89,7 @@ jobs:
           RETRY_MISSING: ${{ inputs.retry_missing }}
           REBUILD_BUNDLES: ${{ inputs.rebuild_bundles }}
           ALLOW_SHRINK: ${{ inputs.allow_shrink }}
+          PRUNE: ${{ inputs.prune }}
         run: |
           # B2_BUCKET is the full base the tool writes to; only its default
           # varies by game
@@ -108,4 +113,5 @@ jobs:
           if [ "$RETRY_MISSING" = "true" ]; then FLAGS+=(-retry-missing); fi
           if [ "$REBUILD_BUNDLES" = "true" ]; then FLAGS+=(-rebuild-bundles); fi
           if [ "$ALLOW_SHRINK" = "true" ]; then FLAGS+=(-allow-shrink); fi
+          if [ "$PRUNE" = "true" ] && [ -z "$SETS" ]; then FLAGS+=(-prune); fi
           ./imgdl "${FLAGS[@]}"
