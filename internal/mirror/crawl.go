@@ -257,10 +257,6 @@ func (f *fetcher) run(ctx context.Context, want map[string]Image, keys []string)
 				if err != nil && runCtx.Err() != nil {
 					return
 				}
-				// expected misses are summarised at the end, not one line each
-				if err != nil && !isNotPublished(err) {
-					f.log.Printf("%s: %v", key, err)
-				}
 				if f.record(host, want[key], err) {
 					return
 				}
