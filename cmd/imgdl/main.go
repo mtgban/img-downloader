@@ -38,6 +38,7 @@ type opts struct {
 	retryMissing   bool
 	rebuildBundles bool
 	allowShrink    bool
+	prune          bool
 }
 
 func main() {
@@ -49,11 +50,17 @@ func main() {
 	retryMissing := flag.Bool("retry-missing", false, "ask again for images a source previously answered it had none of")
 	rebuildBundles := flag.Bool("rebuild-bundles", false, "rebuild every set bundle, even where the manifest already lists a current hash")
 	allowShrink := flag.Bool("allow-shrink", false, "rebuild a set bundle even when it would hold fewer than half the images the manifest records")
+	prune := flag.Bool("prune", false, "delete the images and bundles the want-list no longer names; refused with -sets")
 	flag.Parse()
 
 	game, err := source.ParseGame(*gameFlag)
 	if err != nil {
 		log.Fatal(err)
+	}
+
+	// a want-list filtered to some sets would make every other set an orphan
+	if *prune && *setsFlag != "" {
+		log.Fatal("-prune needs the whole want-list and cannot be combined with -sets")
 	}
 
 	bucketEnv, err := requireBucketEnv()
@@ -70,6 +77,7 @@ func main() {
 		retryMissing:   *retryMissing,
 		rebuildBundles: *rebuildBundles,
 		allowShrink:    *allowShrink,
+		prune:          *prune,
 	}
 
 	if err := run(signalContext(), cfg); err != nil {
@@ -180,11 +188,13 @@ func run(ctx context.Context, cfg opts) error {
 		RetryMissing:   cfg.retryMissing,
 		RebuildBundles: cfg.rebuildBundles,
 		AllowShrink:    cfg.allowShrink,
+		Prune:          cfg.prune,
 		Log:            log.Default(),
 	}
 	result, runErr := mirror.Run(ctx, mirrorOpts)
-	fmt.Printf("game=%s pending=%d fetched=%d notPublished=%d fetchFailed=%d bundlesRebuilt=%d bundlesHeld=%d\n",
-		cfg.game, result.Pending, result.Fetched, result.NotPublished, result.FetchFailed, result.BundlesRebuilt, result.BundlesHeld)
+	fmt.Printf("game=%s pending=%d fetched=%d notPublished=%d fetchFailed=%d bundlesRebuilt=%d bundlesHeld=%d orphans=%d pruned=%d\n",
+		cfg.game, result.Pending, result.Fetched, result.NotPublished, result.FetchFailed, result.BundlesRebuilt, result.BundlesHeld,
+		result.Orphans, result.Pruned)
 	if runErr != nil {
 		// exit 1 on a partial fetch; the manifest and state were still saved
 		return runErr

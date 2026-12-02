@@ -34,7 +34,12 @@ type Opts struct {
 	// half the images the manifest records (ShrunkSets), for the rare set that
 	// really did lose them.
 	AllowShrink bool
-	Log         *log.Logger
+	// Prune deletes the images and bundles the want-list no longer names,
+	// with their state and manifest entries. Want must be the whole
+	// want-list, never one filtered to some sets. AllowShrink lifts the
+	// limit on how much one prune may remove.
+	Prune bool
+	Log   *log.Logger
 }
 
 // ErrBundlesHeld reports sets whose bundles were not rebuilt because their
@@ -49,6 +54,9 @@ type Result struct {
 	NotPublished   int
 	BundlesRebuilt int
 	BundlesHeld    int
+	// Orphans counts the state and manifest entries the want-list no longer names.
+	Orphans int
+	Pruned  int
 }
 
 // Run performs one incremental mirror pass; DryRun only prints the plan.
@@ -72,6 +80,13 @@ func Run(ctx context.Context, opts Opts) (Result, error) {
 		logger.Printf("re-asking for %d images previously not published at source", forgetMissing(state))
 	}
 
+	orphans := FindOrphans(state, manifest, opts.Want)
+	res.Orphans = len(orphans.Keys) + len(orphans.Sets)
+	if res.Orphans > 0 && !opts.Prune {
+		logger.Printf("%d images and %d sets are no longer wanted; -prune removes them",
+			len(orphans.Keys), len(orphans.Sets))
+	}
+
 	fetches := NeedFetch(state, opts.Want)
 	if opts.SkipSealed {
 		fetches = dropSealed(fetches)
@@ -91,8 +106,9 @@ func Run(ctx context.Context, opts Opts) (Result, error) {
 	// set would only produce a bundle the next run has to redo anyway. Ordinary
 	// scattered failures do not qualify, since those images stay absent from
 	// state and the bundle hash already accounts for their absence.
-	var bundleErr, heldErr error
-	if ctx.Err() != nil || errors.Is(fetchErr, ErrTooManyFailures) {
+	var bundleErr, heldErr, pruneErr error
+	stopped := ctx.Err() != nil || errors.Is(fetchErr, ErrTooManyFailures)
+	if stopped {
 		logger.Print("run stopped early, skipping bundle rebuild")
 	} else {
 		digests := SetDigests(state, opts.Want)
@@ -119,6 +135,21 @@ func Run(ctx context.Context, opts Opts) (Result, error) {
 		res.BundlesRebuilt, bundleErr = RebuildBundles(ctx, opts.Bucket, opts.Base, state, opts.Want, manifest, codes, logger)
 	}
 
+	if opts.Prune && res.Orphans > 0 {
+		switch {
+		case stopped || ctx.Err() != nil:
+			logger.Print("run stopped early, skipping prune")
+		case heldErr != nil:
+			// a want-list that gutted a set is not one to delete by
+			logger.Print("bundles were held back, skipping prune")
+		case !opts.AllowShrink && pruneTooLarge(state, orphans):
+			pruneErr = fmt.Errorf("%w: %d of %d images are no longer wanted, more than a tenth; rerun with -allow-shrink if that is right",
+				ErrPruneRefused, len(orphans.Keys), len(state))
+		default:
+			res.Pruned, pruneErr = Prune(ctx, opts.Bucket, opts.Base, state, manifest, opts.Want, orphans, logger)
+		}
+	}
+
 	// manifest and state persist even when the run was interrupted or work failed
 	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), saveTimeout)
 	defer cancel()
@@ -129,7 +160,7 @@ func Run(ctx context.Context, opts Opts) (Result, error) {
 		return res, err
 	}
 
-	return res, errors.Join(fetchErr, bundleErr, heldErr)
+	return res, errors.Join(fetchErr, bundleErr, heldErr, pruneErr)
 }
 
 // forgetMissing drops every not-published marker from state, returning how

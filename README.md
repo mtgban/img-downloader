@@ -102,6 +102,15 @@ read a usable `images-manifest.json`, since that is the only record of which
 bundles are current. Do not run it during a mirror run: a bundle that run has
 just built is not in the manifest until its next snapshot.
 
+Images and sets that leave the want-list are not removed by an ordinary run.
+Each run counts them (`orphans=` in its summary) and logs how many there are.
+`-prune` deletes them: each orphan image's object and state entry, and each
+orphan set's bundle and manifest entry. An entry whose delete fails is kept for
+the next prune. It is skipped when the run stopped early or held back a
+bundle, and refused (exit 1) when it would remove more than a tenth of state,
+since a want-list missing that much is a source failing rather than cards
+leaving the game; `-allow-shrink` lifts that limit.
+
 ### Stored format
 
 Every mirrored object is webp, whatever its source served, so that nothing
@@ -207,7 +216,11 @@ B2_BUCKET=./tmp-lorcana IMGDL_DATASTORE=./lorcana.json.xz \
   half the images the manifest records for it. Without it such a set is held
   back and the run exits 1 naming it, because a set does not lose half its
   cards between runs; its want-list losing them is the source failing, and
-  rebuilding would replace the full bundle with a gutted one.
+  rebuilding would replace the full bundle with a gutted one. It also lifts
+  `-prune`'s limit.
+- `-prune`: delete the images and bundles the want-list no longer names, with
+  their state and manifest entries. See *Cleaning up*. Refused with `-sets`,
+  which would make every other set look unwanted.
 
 ### Environment variables
 
@@ -233,7 +246,7 @@ B2_BUCKET=./tmp-lorcana IMGDL_DATASTORE=./lorcana.json.xz \
 past midnight UTC, chosen to avoid the top-of-hour scheduling drops GitHub
 documents) and can also be triggered manually via workflow_dispatch with
 `game`, `sets`, `dry_run`, `retry_missing`, `rebuild_bundles`,
-`allow_shrink` and `datastore`
+`allow_shrink`, `prune` and `datastore`
 inputs. It needs two secrets, which it passes to imgdl as `B2_IMAGES_KEY` and
 `B2_IMAGES_SECRET`:
 
