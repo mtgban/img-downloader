@@ -681,3 +681,25 @@ func TestDownloadRefusesAnImageOverTheCap(t *testing.T) {
 		t.Fatalf("download over the cap = %v, want a size error", err)
 	}
 }
+
+func TestRetryAfter(t *testing.T) {
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	cases := []struct {
+		value string
+		want  time.Duration
+	}{
+		{"", 0},
+		{"garbage", 0},
+		{"30", 30 * time.Second},
+		{"-5", 0},
+		{"3600", maxRetryAfter},
+		{now.Add(90 * time.Second).Format(http.TimeFormat), 90 * time.Second},
+		{now.Add(-time.Minute).Format(http.TimeFormat), 0},
+		{now.Add(time.Hour).Format(http.TimeFormat), maxRetryAfter},
+	}
+	for _, c := range cases {
+		if got := retryAfter(c.value, now); got != c.want {
+			t.Errorf("retryAfter(%q) = %v, want %v", c.value, got, c.want)
+		}
+	}
+}
