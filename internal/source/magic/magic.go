@@ -27,7 +27,7 @@ const AllPrintingsURL = "https://mtgjson.com/api/v5/AllPrintings.json.gz"
 // Provider builds the Magic want-list.
 type Provider struct {
 	// HTTP is the client used for both bulk downloads; nil means
-	// http.DefaultClient.
+	// web.DefaultClient.
 	HTTP *http.Client
 	// AllPrintingsURL overrides the MTGJSON export location, for tests.
 	AllPrintingsURL string
