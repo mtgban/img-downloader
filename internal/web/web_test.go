@@ -46,3 +46,9 @@ func TestGetRejectsNon200(t *testing.T) {
 		t.Errorf("error %q should name the url and the status", err)
 	}
 }
+
+func TestDefaultClientHasTimeout(t *testing.T) {
+	if web.DefaultClient.Timeout <= 0 {
+		t.Error("DefaultClient has no timeout, so a stalled download would hang the run")
+	}
+}
