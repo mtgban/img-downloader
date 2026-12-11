@@ -5,7 +5,7 @@ go 1.26.10
 toolchain go1.26.11
 
 require (
-	github.com/Backblaze/blazer v0.10.1
+	github.com/Backblaze/blazer v0.11.0
 	github.com/chai2010/webp v1.4.0
 	github.com/mtgban/go-mtgban v0.9.3
 	github.com/mtgban/simplecloud v0.1.4
