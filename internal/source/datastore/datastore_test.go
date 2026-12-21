@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mtgban/go-mtgban/mtgmatcher"
+	"github.com/mtgban/go-mtgban/matcher"
 	"github.com/mtgban/img-downloader/internal/mirror"
 	"github.com/mtgban/img-downloader/internal/source"
 )
@@ -19,8 +19,8 @@ func discardLog() *log.Logger { return log.New(io.Discard, "", 0) }
 
 // productEntry is one finish of a TCGplayer product, the way every loader
 // stores it: an entry of its own carrying the product's id and image.
-func productEntry(uuid, setCode, productID, image string) *mtgmatcher.CardObject {
-	return &mtgmatcher.CardObject{Card: mtgmatcher.Card{
+func productEntry(uuid, setCode, productID, image string) *matcher.CardObject {
+	return &matcher.CardObject{Card: matcher.Card{
 		UUID:        uuid,
 		SetCode:     setCode,
 		Identifiers: map[string]string{"tcgplayerProductId": productID},
@@ -35,8 +35,8 @@ func productEntry(uuid, setCode, productID, image string) *mtgmatcher.CardObject
 // sold in Normal and Rainbow Foil and 502740 in Cold Foil; unl-t01 is a
 // Riftbound token that names no product and is sold in two finishes; and "1"
 // is a Lorcana set code one character long.
-func backendFixture() *mtgmatcher.Backend {
-	token := mtgmatcher.Card{
+func backendFixture() *matcher.Backend {
+	token := matcher.Card{
 		SetCode:   "UNL",
 		FoilUUIDs: map[string]string{"nonfoil": "unl-t01", "foil": "unl-t01_foil"},
 		Images:    map[string]string{"full": "https://cdn.example.invalid/rb/unl-t01.png"},
@@ -44,14 +44,14 @@ func backendFixture() *mtgmatcher.Backend {
 	tokenFoil := token
 	token.UUID, tokenFoil.UUID = "unl-t01", "unl-t01_foil"
 
-	sealedCard := mtgmatcher.Card{
+	sealedCard := matcher.Card{
 		UUID:    "1-600001",
 		Name:    "The First Chapter Booster Box",
 		SetCode: "1",
 		Images:  map[string]string{"full": "https://cdn.example.invalid/sealed/box.jpg"},
 	}
 
-	uuids := map[string]*mtgmatcher.CardObject{
+	uuids := map[string]*matcher.CardObject{
 		"dtd011_502592":             productEntry("dtd011_502592", "DTD", "502592", "https://cdn.example.invalid/502592.jpg"),
 		"dtd011_502592_rainbowfoil": productEntry("dtd011_502592_rainbowfoil", "DTD", "502592", "https://cdn.example.invalid/502592.jpg"),
 		"dtd011_502740_coldfoil":    productEntry("dtd011_502740_coldfoil", "DTD", "502740", "https://cdn.example.invalid/502740.jpg"),
@@ -59,18 +59,18 @@ func backendFixture() *mtgmatcher.Backend {
 		"1_foil":                    productEntry("1_foil", "1", "494102", "https://cdn.example.invalid/elsa.jpg"),
 		"unl-t01":                   {Card: token},
 		"unl-t01_foil":              {Card: tokenFoil},
-		"999": {Card: mtgmatcher.Card{UUID: "999", SetCode: "1",
+		"999": {Card: matcher.Card{UUID: "999", SetCode: "1",
 			Identifiers: map[string]string{"tcgplayerProductId": "999999"},
 			Images:      map[string]string{"thumbnail": "https://cdn.example.invalid/t.jpg"}}},
-		"998":      {Card: mtgmatcher.Card{UUID: "998", SetCode: "1", Images: nil}},
+		"998":      {Card: matcher.Card{UUID: "998", SetCode: "1", Images: nil}},
 		"1-600001": {Card: sealedCard, Sealed: true},
 	}
-	backend := &mtgmatcher.Backend{
-		Sets: map[string]*mtgmatcher.Set{
+	backend := &matcher.Backend{
+		Sets: map[string]*matcher.Set{
 			"1": {
 				Code: "1",
 				Name: "The First Chapter",
-				SealedProduct: []mtgmatcher.SealedProduct{
+				SealedProduct: []matcher.SealedProduct{
 					{UUID: "1-600001", Name: "Booster Box", SetCode: "1"},
 				},
 			},
@@ -215,9 +215,9 @@ func TestBuildWantResolvesAClashTheSameWayEveryRun(t *testing.T) {
 	a := productEntry("a_700000", "DTD", "700000", "https://cdn.example.invalid/a.jpg")
 	b := productEntry("b_700000_foil", "DTD", "700000", "https://cdn.example.invalid/b.jpg")
 	for _, order := range [][]string{{"a_700000", "b_700000_foil"}, {"b_700000_foil", "a_700000"}} {
-		backend := &mtgmatcher.Backend{
-			Sets:     map[string]*mtgmatcher.Set{"DTD": {Code: "DTD"}},
-			UUIDs:    map[string]*mtgmatcher.CardObject{"a_700000": a, "b_700000_foil": b},
+		backend := &matcher.Backend{
+			Sets:     map[string]*matcher.Set{"DTD": {Code: "DTD"}},
+			UUIDs:    map[string]*matcher.CardObject{"a_700000": a, "b_700000_foil": b},
 			AllUUIDs: order,
 		}
 		var logged bytes.Buffer
@@ -240,9 +240,9 @@ func TestBuildWantResolvesAClashTheSameWayEveryRun(t *testing.T) {
 // success and quietly leave the game unmirrored, so it is an error instead.
 func TestBuildWantRefusesAnEmptyResult(t *testing.T) {
 	p := &Provider{game: source.Lorcana}
-	empty := &mtgmatcher.Backend{
-		Sets:     map[string]*mtgmatcher.Set{"1": {Code: "1"}},
-		UUIDs:    map[string]*mtgmatcher.CardObject{"1": {Card: mtgmatcher.Card{UUID: "1", SetCode: "1"}}},
+	empty := &matcher.Backend{
+		Sets:     map[string]*matcher.Set{"1": {Code: "1"}},
+		UUIDs:    map[string]*matcher.CardObject{"1": {Card: matcher.Card{UUID: "1", SetCode: "1"}}},
 		AllUUIDs: []string{"1"},
 	}
 	if _, err := p.wantFromBackend(empty, nil, discardLog()); err == nil {
@@ -266,10 +266,10 @@ func TestNewRejectsUnregisteredGameAndMissingConfig(t *testing.T) {
 // Registering the game packages is what makes Open resolve a name, so a
 // missing blank import must show up as a test failure rather than at runtime.
 func TestGamePackagesAreRegistered(t *testing.T) {
-	registered := mtgmatcher.RegisteredGames()
+	registered := matcher.RegisteredGames()
 	for _, game := range []source.Game{source.Lorcana, source.Riftbound} {
-		if !slices.Contains(registered, mtgmatcher.Game(game)) {
-			t.Errorf("mtgmatcher has no loader registered for %q; registered: %v", game, registered)
+		if !slices.Contains(registered, matcher.Game(game)) {
+			t.Errorf("matcher has no loader registered for %q; registered: %v", game, registered)
 		}
 	}
 }

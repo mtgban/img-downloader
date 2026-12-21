@@ -14,13 +14,13 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/mtgban/go-mtgban/mtgmatcher"
+	"github.com/mtgban/go-mtgban/matcher"
 	"github.com/mtgban/img-downloader/internal/mirror"
 
 	// Registers every game's datastore loader, which is what Games reads. One
 	// import rather than one per game, so adding a game upstream changes
 	// nothing here.
-	_ "github.com/mtgban/go-mtgban/mtgmatcher/games"
+	_ "github.com/mtgban/go-mtgban/matcher/games"
 )
 
 // Game names one card game the mirror can run against. It is also the bucket
@@ -40,14 +40,14 @@ const (
 
 // Games lists every game the tool can mirror, in a stable order.
 //
-// Read from what mtgmatcher registers rather than written out here, because
+// Read from what matcher registers rather than written out here, because
 // nothing fails when a list written out falls behind: a game added upstream
 // needs the dependency bumped and nothing else.
 //
 // The loaders arrive through the blank import above. Without it this is empty
 // and every run is refused, which is the failure that test asserts against.
 func Games() []Game {
-	names := mtgmatcher.RegisteredGames()
+	names := matcher.RegisteredGames()
 	slices.Sort(names)
 	out := make([]Game, 0, len(names))
 	for _, name := range names {

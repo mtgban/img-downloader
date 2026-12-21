@@ -3,7 +3,7 @@ package source_test
 import (
 	"slices"
 
-	"github.com/mtgban/go-mtgban/mtgmatcher"
+	"github.com/mtgban/go-mtgban/matcher"
 	"testing"
 
 	"github.com/mtgban/img-downloader/internal/mirror"
@@ -97,17 +97,17 @@ func TestGamesIsNotEmpty(t *testing.T) {
 	}
 }
 
-// Whatever mtgmatcher registers is what the tool offers, so a game added
+// Whatever matcher registers is what the tool offers, so a game added
 // upstream arrives with the dependency rather than with an edit here.
 func TestGamesFollowsTheRegistry(t *testing.T) {
-	registered := mtgmatcher.RegisteredGames()
+	registered := matcher.RegisteredGames()
 	if len(source.Games()) != len(registered) {
-		t.Errorf("Games() has %d entries, mtgmatcher registers %d: %v vs %v",
+		t.Errorf("Games() has %d entries, matcher registers %d: %v vs %v",
 			len(source.Games()), len(registered), source.Games(), registered)
 	}
 	for _, name := range registered {
 		if !slices.Contains(source.Games(), source.Game(name)) {
-			t.Errorf("mtgmatcher registers %q but Games() omits it", name)
+			t.Errorf("matcher registers %q but Games() omits it", name)
 		}
 	}
 }
