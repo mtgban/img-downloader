@@ -6,8 +6,8 @@ bucket, tracking fetch state so reruns only pull what changed.
 
 It mirrors one game per run, chosen with `-game`. Magic is built from the
 public MTGJSON and Scryfall bulk exports; every other game is built from
-mtgban's own datastore, the same document the website loads. Only Magic is
-mirrored in production; see *Other games*.
+mtgban's own datastore, the same document the website loads. The scheduled
+workflow mirrors every game; see *Other games*.
 
 ## What it does
 
@@ -204,9 +204,11 @@ B2_BUCKET=./tmp-lorcana IMGDL_DATASTORE=./lorcana.json.xz \
 
 - `-game`: which game to mirror. The list is read from what matcher
   registers rather than written out, so it is whatever the pinned go-mtgban
-  provides — run with an unknown game to have it name them. Defaults to
+  provides — `-list-games` prints them. Defaults to
   `$IMGDL_GAME`, or `magic`. It selects both the data source and the key
   namespace, so an unknown value is refused rather than guessed at.
+- `-list-games`: print the games this build mirrors as a JSON array and
+  exit; the scheduled workflow runs one job per game it prints.
 - `-sets`: comma-separated set codes to mirror; empty means all sets.
 - `-dry-run`: print the fetch plan without fetching or writing anything.
 - `-skip-sealed`: skip the sealed product pass.
@@ -259,10 +261,10 @@ inputs. It needs two secrets, which it passes to imgdl as `B2_IMAGES_KEY` and
 - `B2_APPLICATION_KEY_ID_IMAGES`
 - `B2_APPLICATION_KEY_IMAGES`
 
-The cron fires with `game` unset, which means Magic, the only game mirrored
-in production. Concurrency is grouped per game, since two games write different
-prefixes and do not conflict, while two runs of one game would fight over its
-state document.
+The cron fires with `game` unset and runs one job for every game
+`-list-games` prints; a dispatch runs the one game it names. Concurrency is
+grouped per game, since two games write different prefixes and do not
+conflict, while two runs of one game would fight over its state document.
 
 Every game but Magic also needs `IMGDL_DATASTORE`, since it builds its
 want-list from mtgban's own datastore rather than from public bulk data. That
@@ -481,12 +483,14 @@ is a want-list change that the diff picks up on its own.
 
 ## Other games
 
-Only Magic is mirrored in production. The datastore games run end to end
-through `-game` and the workflow's `game` input, but the website cannot serve
-their images yet, so the scheduled run mirrors Magic alone.
+Every game is mirrored in production, each by its own job of the scheduled
+run. A game's first runs are its backfill, each resuming where the last
+stopped until it converges.
 
 The key a datastore single is filed under (`singleKey` in
 `internal/source/datastore`) is a contract with the website's offline
 catalog, which computes the same expression in `internal/offlineapi`'s
-`datastoreImageKey`. Whatever the website settles on for serving these games
-has to keep the two in step.
+`datastoreImageKey`. Both read the product id off the datastore through
+go-mtgban, so a go-mtgban too old to read the datastore's current shape
+files every image under a key the website never asks for: keep its pin
+close to the website's.
