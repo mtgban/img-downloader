@@ -7,7 +7,7 @@ toolchain go1.26.12
 require (
 	github.com/Backblaze/blazer v0.11.0
 	github.com/chai2010/webp v1.4.0
-	github.com/mtgban/go-mtgban v0.9.3
+	github.com/mtgban/go-mtgban v0.17.3
 	github.com/mtgban/simplecloud v0.1.4
 	golang.org/x/image v0.48.0
 )
@@ -55,7 +55,6 @@ require (
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/googleapis/enterprise-certificate-proxy v0.3.25 // indirect
 	github.com/googleapis/gax-go/v2 v2.27.0 // indirect
-	github.com/mroth/weightedrand/v2 v2.1.0 // indirect
 	github.com/planetscale/vtprotobuf v0.6.1-0.20240319094008-0393e58bdf10 // indirect
 	github.com/spiffe/go-spiffe/v2 v2.8.2 // indirect
 	github.com/ulikunitz/xz v0.5.17 // indirect

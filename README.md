@@ -26,7 +26,7 @@ mirrored in production; see *Other games*.
   `AllPrintings.json.gz` into per-set `scryfallId` and sealed
   `tcgplayerProductId` lists, then joins them.
 - **Datastore** (`internal/source/datastore`) reads one game's datastore
-  document with `mtgmatcher.Open` and takes each card's product and its
+  document with `matcher.Open` and takes each card's product and its
   `full` image URL straight from it. Nothing parses that document by hand, so
   this tool and the website cannot drift apart on its schema.
 
@@ -158,12 +158,12 @@ key namespace, because these games' ids are not scryfall ids.
 
 - Image key for a single is its TCGplayer product id (`tcgplayerProductId`),
   or for a card that names no product, the key its finishes share
-  (`mtgmatcher.PrintingKey`); for a sealed product it is `p-<uuid>`. Keys are
+  (`matcher.PrintingKey`); for a sealed product it is `p-<uuid>`. Keys are
   read from the card's fields, never from the image URL or the uuid's shape:
   these games' URLs are their CDN's own filenames, and a datastore uuid is its
   builder's to spell and respell.
 - Singles object path: `singles/full/front/<c1>/<c2>/<key>.webp`. `full` is
-  the mtgmatcher `Images` key mirrored, occupying the slot Magic's `grid`
+  the matcher `Images` key mirrored, occupying the slot Magic's `grid`
   does; these games publish one image per card rather than a set of encodes.
 - Sealed object path: `sealed/<SETCODE>/<uuid>.webp`, the same shape Magic's
   sealed takes, so one layout describes the bucket whatever game wrote it.
@@ -178,7 +178,7 @@ key namespace, because these games' ids are not scryfall ids.
   jpg and png, and the mirror converts on the way in. See *Stored format*.
 - The set code is recorded on each image and is what the manifest is keyed
   by; it is in the sealed object path but not the singles one.
-- Every finish of a product is an entry of its own in mtgmatcher
+- Every finish of a product is an entry of its own in matcher
   (`dtd011_502592` and `dtd011_502592_rainbowfoil`), and they share one image.
   The mirror walks those entries the way the website's catalog does and files
   the image once under the key they share. The website computes the same key
@@ -202,7 +202,7 @@ B2_BUCKET=./tmp-lorcana IMGDL_DATASTORE=./lorcana.json.xz \
 
 ### Flags
 
-- `-game`: which game to mirror. The list is read from what mtgmatcher
+- `-game`: which game to mirror. The list is read from what matcher
   registers rather than written out, so it is whatever the pinned go-mtgban
   provides — run with an unknown game to have it name them. Defaults to
   `$IMGDL_GAME`, or `magic`. It selects both the data source and the key

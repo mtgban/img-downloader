@@ -58,6 +58,6 @@ func TestWorkflowOffersEveryGame(t *testing.T) {
 		want = append(want, string(g))
 	}
 	if !slices.Equal(got, want) {
-		t.Errorf("mirror.yml offers games %v, mtgmatcher registers %v; update the game input's options", got, want)
+		t.Errorf("mirror.yml offers games %v, matcher registers %v; update the game input's options", got, want)
 	}
 }

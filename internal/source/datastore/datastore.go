@@ -2,9 +2,9 @@
 // for the games that have no public bulk export to build one from.
 //
 // It reads the same document the website reads — the datastore file a
-// deployment loads with mtgmatcher — and takes each card's product and its
+// deployment loads with matcher — and takes each card's product and its
 // "full" image URL straight from it. Nothing here parses that document by hand:
-// mtgmatcher.Open decodes it, so this tool and the website agree on the schema
+// matcher.Open decodes it, so this tool and the website agree on the schema
 // by construction rather than by a copy of it kept in step.
 package datastore
 
@@ -14,15 +14,15 @@ import (
 	"log"
 	"slices"
 
-	"github.com/mtgban/go-mtgban/mtgmatcher"
+	"github.com/mtgban/go-mtgban/matcher"
 	"github.com/mtgban/img-downloader/internal/mirror"
 	"github.com/mtgban/img-downloader/internal/source"
 	"github.com/mtgban/simplecloud"
 	// the loaders come in through internal/source, which gathers them in one
-	// import; mtgmatcher resolves a game by name only if one is registered
+	// import; matcher resolves a game by name only if one is registered
 )
 
-// imageKind is the mtgmatcher Images key mirrored. A datastore card carries
+// imageKind is the matcher Images key mirrored. A datastore card carries
 // "full" and "thumbnail"; full is the card-sized image, the counterpart of what
 // the Magic path takes from Scryfall.
 const imageKind = "full"
@@ -50,7 +50,7 @@ type Provider struct {
 	cfg  Config
 }
 
-// New returns a Provider for game. It fails fast on a game mtgmatcher has no
+// New returns a Provider for game. It fails fast on a game matcher has no
 // loader registered for, rather than at the point the document is opened.
 func New(game source.Game, cfg Config) (*Provider, error) {
 	if cfg.Bucket == nil {
@@ -59,9 +59,9 @@ func New(game source.Game, cfg Config) (*Provider, error) {
 	if cfg.Path == "" {
 		return nil, fmt.Errorf("datastore: no datastore path configured for %s", game)
 	}
-	if !slices.Contains(mtgmatcher.RegisteredGames(), mtgmatcher.Game(game)) {
-		return nil, fmt.Errorf("datastore: mtgmatcher has no loader for %q, registered: %v",
-			game, mtgmatcher.RegisteredGames())
+	if !slices.Contains(matcher.RegisteredGames(), matcher.Game(game)) {
+		return nil, fmt.Errorf("datastore: matcher has no loader for %q, registered: %v",
+			game, matcher.RegisteredGames())
 	}
 	return &Provider{game: game, cfg: cfg}, nil
 }
@@ -82,7 +82,7 @@ func (p *Provider) BuildWant(ctx context.Context, setsFilter map[string]bool) (s
 	}
 	defer reader.Close()
 
-	backend, err := mtgmatcher.Open(mtgmatcher.Game(p.game), reader)
+	backend, err := matcher.Open(matcher.Game(p.game), reader)
 	if err != nil {
 		return nil, fmt.Errorf("datastore: load %s datastore: %w", p.game, err)
 	}
@@ -102,7 +102,7 @@ type stats struct {
 }
 
 // wantFromBackend walks the loaded datastore into a want-list.
-func (p *Provider) wantFromBackend(backend *mtgmatcher.Backend, setsFilter map[string]bool, logger *log.Logger) (source.Want, error) {
+func (p *Provider) wantFromBackend(backend *matcher.Backend, setsFilter map[string]bool, logger *log.Logger) (source.Want, error) {
 	want := source.Want{}
 	var st stats
 
@@ -147,19 +147,19 @@ func (p *Provider) wantFromBackend(backend *mtgmatcher.Backend, setsFilter map[s
 
 // singleKey is the key a single's image is filed under: the TCGplayer product
 // id all finishes of the product share or, where the card names no product,
-// the key its finishes share (mtgmatcher.PrintingKey). The website's offline
+// the key its finishes share (matcher.PrintingKey). The website's offline
 // catalog asks for the same expression (internal/offlineapi,
 // datastoreImageKey); change both together.
 //
 // It reads fields, never the uuid's shape, which the datastore may respell.
-func singleKey(co *mtgmatcher.CardObject) string {
-	return mtgmatcher.ProductKeyOf(co.Identifiers, mtgmatcher.PrintingKey(co.Card))
+func singleKey(co *matcher.CardObject) string {
+	return matcher.ProductKeyOf(co.Identifiers, matcher.PrintingKey(co.Card))
 }
 
 // addSingle adds one entry's front image to want, once per key: the other
 // finishes of the product land on the same key and are only checked against
 // it.
-func (p *Provider) addSingle(want source.Want, co *mtgmatcher.CardObject, st *stats, logger *log.Logger) {
+func (p *Provider) addSingle(want source.Want, co *matcher.CardObject, st *stats, logger *log.Logger) {
 	srcURL := co.Images[imageKind]
 	if srcURL == "" {
 		st.noImage++
@@ -184,7 +184,7 @@ func (p *Provider) addSingle(want source.Want, co *mtgmatcher.CardObject, st *st
 // addSealed adds one sealed product's image to want. The product's image lives
 // on its card entry rather than on the product record, so it is looked up by
 // uuid.
-func (p *Provider) addSealed(want source.Want, setCode string, product mtgmatcher.SealedProduct, backend *mtgmatcher.Backend, st *stats) {
+func (p *Provider) addSealed(want source.Want, setCode string, product matcher.SealedProduct, backend *matcher.Backend, st *stats) {
 	co := backend.UUIDs[product.UUID]
 	if co == nil {
 		st.sealedNoImg++
