@@ -7,6 +7,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -52,7 +53,18 @@ func main() {
 	rebuildBundles := flag.Bool("rebuild-bundles", false, "rebuild every set bundle, even where the manifest already lists a current hash")
 	allowShrink := flag.Bool("allow-shrink", false, "rebuild a set bundle even when it would hold fewer than half the images the manifest records")
 	prune := flag.Bool("prune", false, "delete the images and bundles the want-list no longer names; refused with -sets")
+	listGames := flag.Bool("list-games", false, "print the games this build mirrors as a JSON array and exit")
 	flag.Parse()
+
+	// the scheduled workflow runs one job per game this prints
+	if *listGames {
+		out, err := json.Marshal(gameNames())
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(string(out))
+		return
+	}
 
 	game, err := source.ParseGame(*gameFlag)
 	if err != nil {

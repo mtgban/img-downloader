@@ -50,15 +50,43 @@ on:
         default: ""
 permissions:
   contents: read
-concurrency:
-  # one run per game: two games write different prefixes and do not conflict,
-  # while two runs of the same game would fight over its state document
-  group: mirror-${{ inputs.game || 'magic' }}
-  cancel-in-progress: false
 jobs:
+  games:
+    runs-on: ubuntu-latest
+    outputs:
+      games: ${{ steps.list.outputs.games }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: list games
+        id: list
+        env:
+          GAME: ${{ inputs.game }}
+        # a dispatch mirrors the game it names, the cron every game this
+        # build registers
+        run: |
+          if [ -n "$GAME" ]; then
+            echo "games=[\"$GAME\"]" >> "$GITHUB_OUTPUT"
+          else
+            echo "games=$(go run ./cmd/imgdl -list-games)" >> "$GITHUB_OUTPUT"
+          fi
   mirror:
+    needs: games
     runs-on: ubuntu-latest
     timeout-minutes: 350
+    strategy:
+      # one game's failure says nothing about another's
+      fail-fast: false
+      matrix:
+        game: ${{ fromJSON(needs.games.outputs.games) }}
+    concurrency:
+      # one run per game: two games write different prefixes and do not
+      # conflict, while two runs of the same game would fight over its state
+      # document
+      group: mirror-${{ matrix.game }}
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -70,7 +98,7 @@ jobs:
         env:
           # each game keeps its objects, state and manifest under its own
           # prefix; the tool refuses to write a prefix another game claimed
-          GAME: ${{ inputs.game || 'magic' }}
+          GAME: ${{ matrix.game }}
           # a B2_BUCKET variable wins outright; the root is only how a game
           # that has no explicit variable gets its own prefix
           B2_BUCKET_EXPLICIT: ${{ vars.B2_BUCKET }}
