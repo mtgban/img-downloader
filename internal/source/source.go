@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"log"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/mtgban/go-mtgban/matcher"
@@ -101,19 +100,4 @@ func LogWant(logger *log.Logger, game Game, want Want) {
 		bySet[img.SetCode]++
 	}
 	logger.Printf("game %s: %d images wanted across %d sets", game, len(want), len(bySet))
-}
-
-// SortedSetCodes returns the set codes present in want, sorted.
-func SortedSetCodes(want Want) []string {
-	seen := map[string]bool{}
-	var out []string
-	for _, img := range want {
-		if img.SetCode == "" || seen[img.SetCode] {
-			continue
-		}
-		seen[img.SetCode] = true
-		out = append(out, img.SetCode)
-	}
-	sort.Strings(out)
-	return out
 }
