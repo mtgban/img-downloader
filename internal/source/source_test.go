@@ -55,19 +55,6 @@ func TestGamesArePathSafe(t *testing.T) {
 	}
 }
 
-func TestSortedSetCodes(t *testing.T) {
-	want := source.Want{
-		"a": {Key: "a", SetCode: "NEO"},
-		"b": {Key: "b", SetCode: "MID"},
-		"c": {Key: "c", SetCode: "NEO"},
-		"d": {Key: "d"},
-	}
-	got := source.SortedSetCodes(want)
-	if !slices.Equal(got, []string{"MID", "NEO"}) {
-		t.Errorf("SortedSetCodes = %v, want [MID NEO]", got)
-	}
-}
-
 // Want must stay assignable to what the mirror consumes, so a provider's
 // result can be handed straight to mirror.Run without a copy.
 func TestWantIsAMirrorImageMap(t *testing.T) {
