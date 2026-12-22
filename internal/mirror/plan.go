@@ -1,7 +1,6 @@
 package mirror
 
 import (
-	"net/url"
 	"sort"
 )
 
@@ -68,19 +67,6 @@ func BundlesToRebuild(m Manifest, setDigests map[string]map[string]string) []str
 		}
 	}
 	sort.Strings(out)
-	return out
-}
-
-// Domains counts the wanted image URLs per source host.
-func Domains(want map[string]Image) map[string]int {
-	out := map[string]int{}
-	for _, img := range want {
-		u, err := url.Parse(img.URL)
-		if err != nil {
-			continue
-		}
-		out[u.Host]++
-	}
 	return out
 }
 
