@@ -426,6 +426,12 @@ partway through. A streak resets on every success, so it stays quiet through
 scattered misses and still fires within seconds whenever a host genuinely
 stops answering, however deep into the run that happens.
 
+A whole set can have no images: TCGplayer holds none for 137 products in a
+row of Pokemon's Battle Academy. So when all 50 answers were "no image here",
+the fetcher first asks the host again for the newest image state holds from
+it. If that still loads, the markers stay and the run goes on; if not, or if
+state holds none, it aborts.
+
 An aborted run skips the bundle rebuild, on the same reasoning as an
 interrupt. Ordinary scattered failures do not: those images stay out of the
 bundle, and the bundle hash already accounts for their absence, so a handful
