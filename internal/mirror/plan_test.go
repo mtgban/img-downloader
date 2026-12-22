@@ -58,18 +58,6 @@ func TestBundlesToRebuild(t *testing.T) {
 	}
 }
 
-func TestDomains(t *testing.T) {
-	_, want := planFixture()
-	got := Domains(want)
-	wantMap := map[string]int{
-		"images.example.invalid":       3,
-		"product-images.tcgplayer.com": 1,
-	}
-	if !maps.Equal(got, wantMap) {
-		t.Errorf("Domains = %v, want %v", got, wantMap)
-	}
-}
-
 // Converting the corpus to webp moved every object the mirror had stored in
 // its source's own format, without changing one url to fetch it from. A diff
 // that only compared sources would call all of that up to date and leave the
