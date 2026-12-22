@@ -39,9 +39,9 @@ const (
 	// published. Counting consecutive failures separates the two: any success
 	// resets it, so scattered misses cannot accumulate however long the run
 	// goes, and a host that breaks midway still trips despite the hours of
-	// successes behind it, which a cumulative rate would drown out. The longest
-	// natural run seen against TCGplayer's sealed images is ~13, from a couple
-	// of old sets sorting next to each other.
+	// successes behind it, which a cumulative rate would drown out. A whole set
+	// can have no images, so a streak of nothing but not-published answers
+	// aborts only once the host fails to serve an image it had (stillServes).
 	maxConsecutiveFailures = 50
 	// The largest source image a fetch will read. Card scans and product
 	// shots run to a few MB at most, so anything past this is not an image
@@ -64,8 +64,9 @@ var ErrTooManyFailures = errors.New("mirror: source failing persistently")
 //
 // A 403 that really is the host refusing us outright would be every request,
 // not one in seven, and that trips the consecutive-failure breaker, which
-// takes back the markers the streak wrote. So the ambiguity costs a run that
-// aborts and reports why, rather than a corpus quietly retired.
+// takes back the markers the streak wrote, since the host then refuses the
+// image it served before too. So the ambiguity costs a run that aborts and
+// reports why, rather than a corpus quietly retired.
 func isNotPublishedStatus(status int) bool {
 	switch status {
 	case http.StatusNotFound, http.StatusGone, http.StatusForbidden:
@@ -158,11 +159,46 @@ func newFetcher(bucket simplecloud.ReadWriter, base string, state State, logger 
 	}
 }
 
+// lastGood is the source URL of the newest image state holds from host, or
+// empty when it holds none.
+func (f *fetcher) lastGood(host string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	var best StateEntry
+	for _, entry := range f.state {
+		if entry.Missing || entry.FetchedAt <= best.FetchedAt {
+			continue
+		}
+		u, err := url.Parse(entry.Source)
+		if err == nil && u.Host == host {
+			best = entry
+		}
+	}
+	return best.Source
+}
+
+// stillServes reports whether host answers with an image for one it served
+// before, which tells a set it has no images for from a host that is broken.
+func (f *fetcher) stillServes(ctx context.Context, host string) bool {
+	good := f.lastGood(host)
+	if good == "" {
+		return false
+	}
+	data, err := f.download(ctx, host, good)
+	if err != nil {
+		return false
+	}
+	_, err = ToWebP(data)
+	return err == nil
+}
+
 // record accounts one attempt against host and trips the run when that host has
-// failed maxConsecutive times without a success in between. A source reporting
-// no image at a URL is recorded in state so later runs skip it. Reports whether
-// the run has been aborted.
-func (f *fetcher) record(host string, img Image, err error) bool {
+// failed maxConsecutive times without a success in between, unless it only ever
+// said it has no image and stillServes one it had. A source reporting no image
+// at a URL is recorded in state so later runs skip it. Reports whether the run
+// has been aborted.
+func (f *fetcher) record(ctx context.Context, host string, img Image, err error) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -208,6 +244,17 @@ func (f *fetcher) record(host string, img Image, err error) bool {
 	if stat.consecutive < f.maxConsecutive {
 		return false
 	}
+	if len(stat.streak) == stat.consecutive {
+		// Only this host's queue touches stat, so it holds still unlocked.
+		f.mu.Unlock()
+		serves := f.stillServes(ctx, host)
+		f.mu.Lock()
+		if serves {
+			f.log.Printf("%s has no image for %d in a row but still serves others, going on", host, stat.consecutive)
+			stat.consecutive, stat.streak = 0, nil
+			return f.tripped != nil
+		}
+	}
 	// A host failing this consistently is broken, not authoritative about what
 	// it publishes, so take back the markers this streak wrote. Otherwise an
 	// outage would permanently retire every image it happened to answer for,
@@ -217,6 +264,10 @@ func (f *fetcher) record(host string, img Image, err error) bool {
 		f.missing--
 	}
 	f.changes++
+	// cancelled while asking: the run is ending for a reason of its own
+	if ctx.Err() != nil {
+		return true
+	}
 	f.tripped = fmt.Errorf("%w: %s failed %d requests in a row",
 		ErrTooManyFailures, host, stat.consecutive)
 	f.log.Printf("aborting: %v", f.tripped)
@@ -274,7 +325,7 @@ func (f *fetcher) run(ctx context.Context, want map[string]Image, keys []string)
 				if err != nil && runCtx.Err() != nil {
 					return
 				}
-				if f.record(host, want[key], err) {
+				if f.record(runCtx, host, want[key], err) {
 					return
 				}
 			}

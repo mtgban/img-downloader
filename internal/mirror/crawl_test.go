@@ -633,6 +633,70 @@ func TestFetchRunTreatsForbiddenAsNotPublished(t *testing.T) {
 	}
 }
 
+// A whole set can have no images. A streak of not-published answers longer than
+// the limit goes on while the host still serves an image an earlier run stored,
+// and aborts, keeping no marker, once it does not.
+func TestLongMissingStreakAsksForAKnownImage(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		serves bool
+		// broken makes one answer in the streak a failure of the host's
+		broken bool
+		abort  bool
+	}{
+		{name: "host still serves", serves: true},
+		{name: "host serves nothing", abort: true},
+		{name: "a failure in the streak", serves: true, broken: true, abort: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case tt.broken && r.URL.Path == "/gone-02":
+					w.WriteHeader(http.StatusBadRequest)
+				case strings.HasPrefix(r.URL.Path, "/gone"), !tt.serves:
+					// TCGplayer's answer for a product it has no image of
+					w.Write([]byte("Not Found"))
+				default:
+					w.Write(testImage("jpegbytes"))
+				}
+			}))
+			defer srv.Close()
+
+			f := testFetcher(t)
+			f.maxConsecutive = 5
+			f.state["known"] = StateEntry{Digest: "d", FetchedAt: "2026-01-01T00:00:00Z", Source: srv.URL + "/known"}
+
+			want := map[string]Image{}
+			for i := range 12 {
+				key := fmt.Sprintf("gone-%02d", i)
+				want[key] = Image{Key: key, URL: srv.URL + "/" + key, ObjectPath: key + ".webp"}
+			}
+			want["last"] = Image{Key: "last", URL: srv.URL + "/last", ObjectPath: "last.webp"}
+
+			_, _, err := f.run(context.Background(), want, NeedFetch(f.state, want))
+			if errors.Is(err, ErrTooManyFailures) != tt.abort {
+				t.Fatalf("err = %v, want an abort: %v", err, tt.abort)
+			}
+			marked := 0
+			for _, entry := range f.state {
+				if entry.Missing {
+					marked++
+				}
+			}
+			wantMarked := 12
+			if tt.abort {
+				wantMarked = 0
+			}
+			if marked != wantMarked {
+				t.Errorf("%d keys marked not-published, want %d", marked, wantMarked)
+			}
+			if _, stored := f.state["last"]; stored == tt.abort {
+				t.Errorf("image after the streak stored: %v, want %v", stored, !tt.abort)
+			}
+		})
+	}
+}
+
 // The ambiguity in 403 is a host refusing every request rather than one object.
 // That is what the consecutive-failure breaker is for: it aborts the run and
 // takes back the markers the streak wrote, so an outage cannot retire a corpus.
