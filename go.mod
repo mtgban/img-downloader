@@ -7,7 +7,7 @@ toolchain go1.26.12
 require (
 	github.com/Backblaze/blazer v0.11.0
 	github.com/chai2010/webp v1.4.0
-	github.com/mtgban/go-mtgban v0.18.0
+	github.com/mtgban/go-mtgban v0.18.1
 	github.com/mtgban/simplecloud v0.1.5
 	golang.org/x/image v0.49.0
 )
